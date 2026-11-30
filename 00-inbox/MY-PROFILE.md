@@ -4,7 +4,7 @@ created: 2026-11-30
 onboarding_completed: true
 role_pack: engineer
 agent_mode: solo
-verification_harness: off
+verification_harness: on
 tags: ["#profile", "#config", "#cog"]
 ---
 
@@ -18,7 +18,7 @@ tags: ["#profile", "#config", "#cog"]
 
 ## Settings
 - **Agent Mode**: solo *(solo = handle everything directly; team = delegate to specialist sub-agents for deeper results)*
-- **Verification Harness**: off *(off = the V-model harness runs only when you ask for it, e.g. `/closed-loop`; on = build tasks default to the `normal`-lane pipeline)*
+- **Verification Harness**: on *(on = build tasks default to the V-model `normal`-lane pipeline with independent verifier; off = opt-in via `/closed-loop`)*
 - **Language**: Korean (한국어 기본)
 
 ## Active Projects
