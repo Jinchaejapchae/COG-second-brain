@@ -1,0 +1,78 @@
+name: COG Upstream Auto-Update Check
+
+on:
+  schedule:
+    # Every Monday 09:00 KST (00:00 UTC)
+    - cron: '0 0 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: cog-auto-update
+  cancel-in-progress: true
+
+jobs:
+  check-and-pr:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Record current version
+        id: before
+        run: |
+          echo "version=$(tr -d '[:space:]' < COG-VERSION)" >> "$GITHUB_OUTPUT"
+
+      - name: Apply upstream framework updates (vault content untouched)
+        run: |
+          chmod +x ./cog-update.sh ./scripts/validate-agent-surface.sh
+          ./cog-update.sh --force
+
+      - name: Check for changes
+        id: diff
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "new_version=$(tr -d '[:space:]' < COG-VERSION)" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run deterministic agent-surface validation gate
+        if: steps.diff.outputs.changed == 'true'
+        run: ./scripts/validate-agent-surface.sh
+
+      - name: Push update branch and open Pull Request
+        if: steps.diff.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OLD_VER: ${{ steps.before.outputs.version }}
+          NEW_VER: ${{ steps.diff.outputs.new_version }}
+        run: |
+          EXISTING_PR=$(gh pr list --state open --search "chore(cog): upstream update" --json number --jq '.[0].number // empty')
+          if [ -n "$EXISTING_PR" ]; then
+            echo "An upstream update PR (#$EXISTING_PR) is already open. Skipping duplicate PR."
+            exit 0
+          fi
+
+          BRANCH="chore/cog-upstream-${NEW_VER}-$(date -u +%Y%m%d)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git checkout -b "$BRANCH"
+          git add -A
+          git commit -m "chore(cog): sync upstream framework ${OLD_VER} -> ${NEW_VER}"
+          git push -u origin "$BRANCH"
+
+          BODY=$(printf "## COG 프레임워크 자동 업데이트 감지\n\n- **이전 버전**: \`%s\`\n- **신규 버전**: \`%s\`\n- **개인 볼트 보호**: \`00-inbox/\`, \`01-daily/\`, \`04-projects/\` 등 개인 노트는 건드리지 않았습니다.\n- **결정적 게이트**: \`./scripts/validate-agent-surface.sh\` 통과 확인됨.\n\n검토 후 머지하시면 최신 스킬과 에이전트가 즉시 반영됩니다." "$OLD_VER" "$NEW_VER")
+
+          gh pr create \
+            --base main \
+            --head "$BRANCH" \
+            --title "chore(cog): upstream update (${OLD_VER} -> ${NEW_VER})" \
+            --body "$BODY"
